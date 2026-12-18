@@ -25,6 +25,23 @@ function isDateStr(s) {
   return typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
 }
 
+function isMonthStr(s) {
+  return typeof s === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(s);
+}
+
+// 'YYYY-MM…' ⇔ 通し月番号（年×12＋月−1）
+function monthIndex(s) {
+  return Number(s.slice(0, 4)) * 12 + Number(s.slice(5, 7)) - 1;
+}
+
+// 通し月番号と日 → 'YYYY-MM-DD'。その月にない日は月末の日にする
+function dateInMonth(idx, day) {
+  const y = Math.floor(idx / 12);
+  const m = (idx % 12) + 1;
+  const last = new Date(y, m, 0).getDate();
+  return `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(Math.min(day, last)).padStart(2, '0')}`;
+}
+
 function toInt(v) {
   const n = Number(v);
   return Number.isFinite(n) ? Math.round(n) : 0;
@@ -64,8 +81,10 @@ function formatAmountInput(input) {
 
 /* ---------- データ ---------- */
 
+// version 1：accounts, transactions
+// version 2：recurring（定期引き落とし）を追加。version 1 のデータは normalize で変換される
 function emptyData() {
-  return { version: 1, accounts: [], transactions: [] };
+  return { version: 2, accounts: [], transactions: [], recurring: [] };
 }
 
 // 読み込んだデータを検証・整形する（不正なら例外）
@@ -90,15 +109,28 @@ function normalize(d) {
       amount: Math.min(Math.abs(toInt(t.amount)), MAX_AMOUNT),
       seq: Number.isFinite(Number(t.seq)) ? Number(t.seq) : i,
     }));
-  return { version: 1, accounts, transactions };
+  const recurring = (Array.isArray(d.recurring) ? d.recurring : [])
+    .filter((r) => r && typeof r === 'object' && isMonthStr(r.start))
+    .map((r) => ({
+      id: String(r.id || uid()),
+      label: String(r.label ?? '').slice(0, 40),
+      amount: Math.min(Math.abs(toInt(r.amount)), MAX_AMOUNT),
+      day: Math.min(Math.max(toInt(r.day), 1), 31),
+      interval: Number(r.interval) === 2 ? 2 : 1, // 1＝毎月、2＝隔月
+      start: r.start, // 開始月 YYYY-MM
+    }));
+  return { version: 2, accounts, transactions, recurring };
 }
 
 function loadData() {
+  let raw = null;
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    raw = localStorage.getItem(STORAGE_KEY);
     return raw ? normalize(JSON.parse(raw)) : emptyData();
   } catch (e) {
     console.error(e);
+    // 読めなかったデータは上書きで失われないよう別名で残しておく
+    try { if (raw) localStorage.setItem(STORAGE_KEY + '-broken', raw); } catch (_) { /* 無視 */ }
     return emptyData();
   }
 }
@@ -123,14 +155,33 @@ function startTotal() {
   return data.accounts.reduce((s, a) => s + a.balance, 0);
 }
 
-function finalBalance() {
-  return data.transactions.reduce((s, t) => s + (t.type === 'in' ? t.amount : -t.amount), startTotal());
+// 計算の対象とする最後の月：手動入力の一番最後の日付の月（1件もなければ今月）
+function lastMonth() {
+  const last = data.transactions.reduce((m, t) => (t.date > m ? t.date : m), '');
+  return monthIndex(last || todayStr());
 }
 
-function sortedTransactions() {
-  return [...data.transactions].sort((a, b) =>
-    a.date < b.date ? -1 : a.date > b.date ? 1 : a.seq - b.seq
+// 定期引き落としを、指定した月の月末まで1回ずつの出金に展開する
+function expandRecurring(endMonth) {
+  const rows = [];
+  for (const r of data.recurring) {
+    for (let m = monthIndex(r.start); m <= endMonth; m += r.interval) {
+      rows.push({ recurId: r.id, date: dateInMonth(m, r.day), type: 'out', label: r.label, amount: r.amount });
+    }
+  }
+  return rows;
+}
+
+// 一覧に出す全行（手動入力＋定期）。日付の古い順、同じ日は手動入力が先
+function allRows(endMonth) {
+  const manual = [...data.transactions].sort((a, b) => a.seq - b.seq);
+  return [...manual, ...expandRecurring(endMonth)].sort((a, b) =>
+    a.date < b.date ? -1 : a.date > b.date ? 1 : 0
   );
+}
+
+function balanceOf(rows) {
+  return rows.reduce((s, t) => s + (t.type === 'in' ? t.amount : -t.amount), startTotal());
 }
 
 /* ---------- 描画 ---------- */
@@ -146,7 +197,7 @@ function renderAccounts() {
   if (data.accounts.length === 0) {
     const li = document.createElement('li');
     li.className = 'account-empty';
-    li.textContent = '口座がありません。「＋ 口座を追加」から登録してください。';
+    li.textContent = '口座がまだありません。';
     list.append(li);
   }
   for (const a of data.accounts) {
@@ -170,11 +221,62 @@ function renderAccounts() {
   setAmount($('#startTotal'), startTotal());
 }
 
-function renderTransactions() {
+function recurCycleText(r) {
+  return `${r.interval === 2 ? '隔月' : '毎月'}${r.day}日`;
+}
+
+function monthText(s) {
+  return `${Number(s.slice(0, 4))}年${Number(s.slice(5, 7))}月`;
+}
+
+function renderRecurring() {
+  const list = $('#recurList');
+  list.replaceChildren();
+  if (data.recurring.length === 0) {
+    const li = document.createElement('li');
+    li.className = 'account-empty';
+    li.textContent = '登録すると、自動で出金として計算に入ります。';
+    list.append(li);
+  }
+  for (const r of [...data.recurring].sort((a, b) => a.day - b.day)) {
+    const li = document.createElement('li');
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'account-row';
+    btn.addEventListener('click', () => openRecurDialog(r.id));
+
+    const info = document.createElement('span');
+    info.className = 'recur-info';
+    const name = document.createElement('span');
+    name.className = 'account-name';
+    name.textContent = r.label || '（項目なし）';
+    const sub = document.createElement('span');
+    sub.className = 'recur-sub';
+    sub.textContent = `${recurCycleText(r)}・${monthText(r.start)}から`;
+    info.append(name, sub);
+
+    const amt = document.createElement('span');
+    amt.className = 'amount';
+    amt.textContent = yen(r.amount);
+
+    btn.append(info, amt);
+    li.append(btn);
+    list.append(li);
+  }
+  $('#recurCount').textContent = `（${data.recurring.length}件）`;
+}
+
+function makeBadge(text, cls = '') {
+  const badge = document.createElement('span');
+  badge.className = `badge ${cls}`.trim();
+  badge.textContent = text;
+  return badge;
+}
+
+function renderTransactions(txs) {
   const list = $('#txList');
   list.replaceChildren();
   const today = todayStr();
-  const txs = sortedTransactions();
 
   for (const t of txs) {
     const past = t.date < today;
@@ -182,7 +284,7 @@ function renderTransactions() {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = `tx-row ${t.type}${past ? ' past' : ''}`;
-    btn.addEventListener('click', () => openTxDialog(t.id));
+    btn.addEventListener('click', () => (t.recurId ? openRecurDialog(t.recurId) : openTxDialog(t.id)));
 
     const f = formatDate(t.date);
     const date = document.createElement('span');
@@ -195,11 +297,12 @@ function renderTransactions() {
     const md = document.createElement('span');
     md.textContent = f.md;
     date.append(md);
-    if (past) {
-      const badge = document.createElement('span');
-      badge.className = 'badge';
-      badge.textContent = '済';
-      date.append(badge);
+    if (past || t.recurId) {
+      const badges = document.createElement('span');
+      badges.className = 'badges';
+      if (past) badges.append(makeBadge('済'));
+      if (t.recurId) badges.append(makeBadge('定期', 'recur'));
+      date.append(badges);
     }
 
     const label = document.createElement('span');
@@ -220,10 +323,24 @@ function renderTransactions() {
 }
 
 function render() {
+  const endMonth = lastMonth();
+  const rows = allRows(endMonth);
   renderAccounts();
-  renderTransactions();
-  setAmount($('#finalBalance'), finalBalance());
+  renderRecurring();
+  renderTransactions(rows);
+  $('#finalLabel').textContent = `${monthText(dateInMonth(endMonth, 1))}末の残高`;
+  setAmount($('#finalBalance'), balanceOf(rows));
 }
+
+/* ---------- 折りたたみ（最初の合計額・定期引き落とし） ---------- */
+
+document.querySelectorAll('[data-fold]').forEach((btn) =>
+  btn.addEventListener('click', () => {
+    const open = btn.getAttribute('aria-expanded') !== 'true';
+    btn.setAttribute('aria-expanded', String(open));
+    document.getElementById(btn.dataset.fold).hidden = !open;
+  })
+);
 
 /* ---------- ダイアログ共通 ---------- */
 
@@ -270,6 +387,7 @@ txForm.addEventListener('submit', (e) => {
   const date = txForm.date.value;
   const amount = parseAmount(txForm.amount.value);
   if (!isDateStr(date)) return showError($('#txError'), '日付を入力してください。');
+  if (date > '2099-12-31') return showError($('#txError'), '日付は2099年までで入力してください。');
   if (!amount || amount <= 0) return showError($('#txError'), '金額を入力してください。');
   if (amount > MAX_AMOUNT) return showError($('#txError'), '金額が大きすぎます。');
 
@@ -352,6 +470,89 @@ $('#accountDeleteBtn').addEventListener('click', () => {
 
 $('#addAccountBtn').addEventListener('click', () => openAccountDialog());
 
+/* ---------- 定期引き落としダイアログ ---------- */
+
+const recurDialog = $('#recurDialog');
+const recurForm = $('#recurForm');
+let editingRecurId = null;
+
+for (let d = 1; d <= 31; d++) recurForm.day.add(new Option(`${d}日`, d));
+
+// 「いつから引かれるか」を保存前に見せる
+function updateRecurPreview() {
+  const start = recurForm.start.value;
+  const day = Number(recurForm.day.value);
+  if (!isMonthStr(start)) {
+    $('#recurPreview').textContent = '';
+    return;
+  }
+  const idx = monthIndex(start);
+  const step = Number(recurForm.interval.value);
+  const days = [0, 1, 2].map((i) => {
+    const [y, m, d] = dateInMonth(idx + step * i, day).split('-').map(Number);
+    return i === 0 ? `${y}/${m}/${d}` : `${m}/${d}`;
+  });
+  $('#recurPreview').textContent =
+    `引き落とし：${days.join('、')} …` + (day > 28 ? '（その日がない月は月末）' : '');
+}
+recurForm.addEventListener('input', updateRecurPreview);
+
+function openRecurDialog(id = null) {
+  editingRecurId = id;
+  const r = id ? data.recurring.find((x) => x.id === id) : null;
+  $('#recurDialogTitle').textContent = r ? '定期引き落としを編集' : '定期引き落としを追加';
+  recurForm.label.value = r ? r.label : '';
+  recurForm.amount.value = r ? r.amount.toLocaleString('ja-JP') : '';
+  recurForm.interval.value = String(r ? r.interval : 1);
+  recurForm.day.value = String(r ? r.day : new Date().getDate());
+  recurForm.start.value = r ? r.start : todayStr().slice(0, 7);
+  $('#recurDeleteBtn').hidden = !r;
+  showError($('#recurError'), '');
+  updateRecurPreview();
+  recurDialog.showModal();
+  if (!r) recurForm.label.focus();
+}
+
+recurForm.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const amount = parseAmount(recurForm.amount.value);
+  const start = recurForm.start.value;
+  if (!amount) return showError($('#recurError'), '金額を入力してください。');
+  if (!isMonthStr(start)) return showError($('#recurError'), '開始月を入力してください。');
+  if (start < '2000-01' || start > '2099-12') {
+    return showError($('#recurError'), '開始月は2000年から2099年までで入力してください。');
+  }
+
+  const values = {
+    label: recurForm.label.value.trim().slice(0, 40),
+    amount,
+    day: Number(recurForm.day.value),
+    interval: Number(recurForm.interval.value),
+    start,
+  };
+  if (editingRecurId) {
+    const r = data.recurring.find((x) => x.id === editingRecurId);
+    if (r) Object.assign(r, values);
+  } else {
+    data.recurring.push({ id: uid(), ...values });
+  }
+  save();
+  render();
+  recurDialog.close();
+});
+
+$('#recurDeleteBtn').addEventListener('click', () => {
+  const r = data.recurring.find((x) => x.id === editingRecurId);
+  if (!r) return;
+  if (!confirm(`定期引き落とし「${r.label || '（項目なし）'}」を削除しますか？\n「済」の分も含めて、一覧と計算からすべて消えます。`)) return;
+  data.recurring = data.recurring.filter((x) => x.id !== editingRecurId);
+  save();
+  render();
+  recurDialog.close();
+});
+
+$('#addRecurBtn').addEventListener('click', () => openRecurDialog());
+
 /* ---------- 設定 ---------- */
 
 const settingsDialog = $('#settingsDialog');
@@ -393,7 +594,7 @@ $('#importFile').addEventListener('change', async (e) => {
   try {
     const imported = normalize(JSON.parse(await file.text()));
     const msg =
-      `口座 ${imported.accounts.length}件・入出金 ${imported.transactions.length}件 を読み込みます。\n` +
+      `口座 ${imported.accounts.length}件・入出金 ${imported.transactions.length}件・定期引き落とし ${imported.recurring.length}件 を読み込みます。\n` +
       '現在のデータはすべて置き換えられます。よろしいですか？';
     if (!confirm(msg)) return;
     data = imported;
@@ -407,7 +608,7 @@ $('#importFile').addEventListener('change', async (e) => {
 });
 
 $('#clearBtn').addEventListener('click', () => {
-  if (!confirm('すべての口座と入出金を消去します。\nこの操作は元に戻せません。よろしいですか？')) return;
+  if (!confirm('すべての口座・入出金・定期引き落としを消去します。\nこの操作は元に戻せません。よろしいですか？')) return;
   data = emptyData();
   save();
   render();
@@ -459,6 +660,12 @@ if ('serviceWorker' in navigator) {
   });
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('./sw.js').catch((err) => console.warn('SW登録失敗', err));
+  });
+  // アプリを開き直した（前面に戻した）ときにも更新を確認する
+  document.addEventListener('visibilitychange', async () => {
+    if (document.visibilityState !== 'visible') return;
+    const reg = await navigator.serviceWorker.getRegistration();
+    if (reg) reg.update().catch(() => { /* オフライン時は無視 */ });
   });
 }
 

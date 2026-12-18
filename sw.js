@@ -3,7 +3,7 @@
  * ★ アプリのファイルを変更したら、必ず CACHE_VERSION の数字を上げてください。
  *   （例：'v1' → 'v2'）上げないとスマホに更新が届きません。
  */
-const CACHE_VERSION = 'v1';
+const CACHE_VERSION = 'v2';
 const CACHE_NAME = `okanecho-${CACHE_VERSION}`;
 
 const ASSETS = [

@@ -24,10 +24,31 @@
   <main>
     <!-- 1. 最初の合計額 -->
     <section class="card" aria-labelledby="startTitle">
-      <h2 id="startTitle" class="section-title">最初の合計額</h2>
-      <p id="startTotal" class="big-amount">¥0</p>
-      <ul id="accountList" class="account-list"></ul>
-      <button type="button" id="addAccountBtn" class="btn ghost full">＋ 口座を追加</button>
+      <button type="button" class="fold-btn" data-fold="accountPanel" aria-expanded="false" aria-controls="accountPanel">
+        <span class="fold-main">
+          <span id="startTitle" class="section-title">最初の合計額</span>
+          <span id="startTotal" class="big-amount">¥0</span>
+        </span>
+        <span class="chevron" aria-hidden="true"></span>
+      </button>
+      <div id="accountPanel" class="fold-panel" hidden>
+        <ul id="accountList" class="account-list"></ul>
+        <button type="button" id="addAccountBtn" class="btn ghost full">＋ 口座を追加</button>
+      </div>
+    </section>
+
+    <!-- 定期引き落とし（折りたたみ） -->
+    <section class="card" aria-labelledby="recurTitle">
+      <button type="button" class="fold-btn" data-fold="recurPanel" aria-expanded="false" aria-controls="recurPanel">
+        <span class="fold-main">
+          <span id="recurTitle" class="section-title">定期引き落とし <span id="recurCount" class="count"></span></span>
+        </span>
+        <span class="chevron" aria-hidden="true"></span>
+      </button>
+      <div id="recurPanel" class="fold-panel" hidden>
+        <ul id="recurList" class="account-list"></ul>
+        <button type="button" id="addRecurBtn" class="btn ghost full">＋ 定期引き落としを追加</button>
+      </div>
     </section>
 
     <!-- 2. 入出金の一覧 -->
@@ -41,7 +62,7 @@
   <!-- 3. 最終残高 -->
   <footer class="app-footer">
     <div class="final">
-      <span class="final-label">最終残高</span>
+      <span id="finalLabel" class="final-label">月末の残高</span>
       <span id="finalBalance" class="final-amount">¥0</span>
     </div>
     <button type="button" id="addTxBtn" class="btn primary add-btn">＋ 入力</button>
@@ -57,7 +78,7 @@
       </div>
       <label class="field">
         <span>日付</span>
-        <input type="date" name="date" required>
+        <input type="date" name="date" max="2099-12-31" required>
       </label>
       <label class="field">
         <span>項目</span>
@@ -92,6 +113,43 @@
       <p class="error" id="accountError" hidden></p>
       <div class="dialog-actions">
         <button type="button" class="btn danger" id="accountDeleteBtn" hidden>削除</button>
+        <span class="spacer"></span>
+        <button type="button" class="btn ghost" data-close>キャンセル</button>
+        <button type="submit" class="btn primary">保存</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 定期引き落としダイアログ -->
+  <dialog id="recurDialog" class="sheet">
+    <form id="recurForm" novalidate>
+      <h3 id="recurDialogTitle" class="dialog-title">定期引き落としを追加</h3>
+      <label class="field">
+        <span>項目</span>
+        <input type="text" name="label" maxlength="40" placeholder="例：家賃、電気代、保険料" autocomplete="off" enterkeyhint="next">
+      </label>
+      <label class="field">
+        <span>金額（円）</span>
+        <input type="text" name="amount" inputmode="numeric" pattern="[0-9,]*" placeholder="0" autocomplete="off" enterkeyhint="done" class="amount-input">
+      </label>
+      <div class="segmented" role="radiogroup" aria-label="くり返し">
+        <label class="seg"><input type="radio" name="interval" value="1" checked><span>毎月</span></label>
+        <label class="seg"><input type="radio" name="interval" value="2"><span>隔月</span></label>
+      </div>
+      <div class="field-pair">
+        <label class="field">
+          <span>引き落とし日</span>
+          <select name="day"></select>
+        </label>
+        <label class="field">
+          <span>開始月</span>
+          <input type="month" name="start" max="2099-12" required>
+        </label>
+      </div>
+      <p class="note preview" id="recurPreview"></p>
+      <p class="error" id="recurError" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn danger" id="recurDeleteBtn" hidden>削除</button>
         <span class="spacer"></span>
         <button type="button" class="btn ghost" data-close>キャンセル</button>
         <button type="submit" class="btn primary">保存</button>
