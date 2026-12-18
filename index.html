@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <title>おかね帳</title>
+  <meta name="description" content="オフラインで使えるシンプルなお金の管理アプリ">
+  <meta name="theme-color" content="#1f7a5a" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#161b19" media="(prefers-color-scheme: dark)">
+  <meta name="color-scheme" content="light dark">
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" href="./icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="./icon-192.png">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <header class="app-header">
+    <h1>おかね帳</h1>
+    <button type="button" id="settingsBtn" class="icon-btn" aria-label="設定">
+      <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6a.5.5 0 0 0 .1-.6l-2-3.5a.5.5 0 0 0-.6-.2l-2.5 1a7.4 7.4 0 0 0-1.7-1l-.4-2.6a.5.5 0 0 0-.5-.5h-4a.5.5 0 0 0-.5.4l-.4 2.7a7.4 7.4 0 0 0-1.7 1l-2.5-1a.5.5 0 0 0-.6.2l-2 3.5a.5.5 0 0 0 .1.6L4.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6a.5.5 0 0 0-.1.6l2 3.5c.1.2.4.3.6.2l2.5-1c.5.4 1.1.8 1.7 1l.4 2.6c0 .3.2.5.5.5h4c.3 0 .5-.2.5-.4l.4-2.7c.6-.3 1.2-.6 1.7-1l2.5 1c.2.1.5 0 .6-.2l2-3.5a.5.5 0 0 0-.1-.6L19.4 13zM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg>
+    </button>
+  </header>
+
+  <main>
+    <!-- 1. 最初の合計額 -->
+    <section class="card" aria-labelledby="startTitle">
+      <h2 id="startTitle" class="section-title">最初の合計額</h2>
+      <p id="startTotal" class="big-amount">¥0</p>
+      <ul id="accountList" class="account-list"></ul>
+      <button type="button" id="addAccountBtn" class="btn ghost full">＋ 口座を追加</button>
+    </section>
+
+    <!-- 2. 入出金の一覧 -->
+    <section aria-labelledby="txTitle">
+      <h2 id="txTitle" class="section-title list-title">入出金 <span id="txCount" class="count"></span></h2>
+      <ul id="txList" class="tx-list"></ul>
+      <p id="txEmpty" class="empty" hidden>まだ入出金がありません。<br>下の「＋ 入力」から追加してください。</p>
+    </section>
+  </main>
+
+  <!-- 3. 最終残高 -->
+  <footer class="app-footer">
+    <div class="final">
+      <span class="final-label">最終残高</span>
+      <span id="finalBalance" class="final-amount">¥0</span>
+    </div>
+    <button type="button" id="addTxBtn" class="btn primary add-btn">＋ 入力</button>
+  </footer>
+
+  <!-- 入出金ダイアログ -->
+  <dialog id="txDialog" class="sheet">
+    <form id="txForm" novalidate>
+      <h3 id="txDialogTitle" class="dialog-title">入出金を追加</h3>
+      <div class="segmented" role="radiogroup" aria-label="種類">
+        <label class="seg seg-in"><input type="radio" name="type" value="in"><span>＋ 入金</span></label>
+        <label class="seg seg-out"><input type="radio" name="type" value="out" checked><span>− 出金</span></label>
+      </div>
+      <label class="field">
+        <span>日付</span>
+        <input type="date" name="date" required>
+      </label>
+      <label class="field">
+        <span>項目</span>
+        <input type="text" name="label" maxlength="40" placeholder="例：給料、家賃、カード引き落とし" autocomplete="off" enterkeyhint="next">
+      </label>
+      <label class="field">
+        <span>金額（円）</span>
+        <input type="text" name="amount" inputmode="numeric" pattern="[0-9,]*" placeholder="0" autocomplete="off" enterkeyhint="done" class="amount-input">
+      </label>
+      <p class="error" id="txError" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn danger" id="txDeleteBtn" hidden>削除</button>
+        <span class="spacer"></span>
+        <button type="button" class="btn ghost" data-close>キャンセル</button>
+        <button type="submit" class="btn primary">保存</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 口座ダイアログ -->
+  <dialog id="accountDialog" class="sheet">
+    <form id="accountForm" novalidate>
+      <h3 id="accountDialogTitle" class="dialog-title">口座を追加</h3>
+      <label class="field">
+        <span>口座名</span>
+        <input type="text" name="name" maxlength="30" placeholder="例：A銀行、現金" autocomplete="off" enterkeyhint="next">
+      </label>
+      <label class="field">
+        <span>最初の残高（円）</span>
+        <input type="text" name="balance" inputmode="numeric" pattern="[0-9,]*" placeholder="0" autocomplete="off" enterkeyhint="done" class="amount-input">
+      </label>
+      <p class="error" id="accountError" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn danger" id="accountDeleteBtn" hidden>削除</button>
+        <span class="spacer"></span>
+        <button type="button" class="btn ghost" data-close>キャンセル</button>
+        <button type="submit" class="btn primary">保存</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 設定ダイアログ -->
+  <dialog id="settingsDialog" class="sheet">
+    <h3 class="dialog-title">設定</h3>
+    <div class="settings-group">
+      <p class="settings-head">バックアップ</p>
+      <button type="button" class="btn ghost full" id="exportBtn">データを書き出す（JSON）</button>
+      <button type="button" class="btn ghost full" id="importBtn">データを読み込む（JSON）</button>
+      <input type="file" id="importFile" accept="application/json,.json" hidden>
+      <p class="note">データはこの端末の中だけに保存され、外部には送信されません。機種変更やアプリ削除の前に書き出しておいてください。</p>
+    </div>
+    <div class="settings-group">
+      <p class="settings-head">危険な操作</p>
+      <button type="button" class="btn danger full" id="clearBtn">全データを消去</button>
+    </div>
+    <p class="note version" id="versionText"></p>
+    <div class="dialog-actions">
+      <span class="spacer"></span>
+      <button type="button" class="btn primary" data-close>閉じる</button>
+    </div>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden>
+    <span id="toastText"></span>
+    <button type="button" id="toastAction" class="toast-action" hidden></button>
+  </div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
