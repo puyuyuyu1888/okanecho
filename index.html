@@ -3,6 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <!-- 外部との通信をブラウザ側でも禁止する -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; form-action 'none'">
   <title>おかね帳</title>
   <meta name="description" content="オフラインで使えるシンプルなお金の管理アプリ">
   <meta name="theme-color" content="#1f7a5a" media="(prefers-color-scheme: light)">
@@ -171,7 +173,17 @@
       <p class="settings-head">危険な操作</p>
       <button type="button" class="btn danger full" id="clearBtn">全データを消去</button>
     </div>
-    <p class="note version" id="versionText"></p>
+    <div class="settings-group">
+      <p class="settings-head">アプリの更新</p>
+      <p id="versionText" class="version">バージョン —</p>
+      <button type="button" class="btn ghost full" id="updateBtn">最新版にする</button>
+      <p id="updateStatus" class="update-status" role="status" hidden></p>
+      <p class="note">このボタンを押したときだけ通信します。お金のデータは送信されず、更新しても消えません。</p>
+      <details class="history">
+        <summary>更新履歴</summary>
+        <ul id="historyList"></ul>
+      </details>
+    </div>
     <div class="dialog-actions">
       <span class="spacer"></span>
       <button type="button" class="btn primary" data-close>閉じる</button>
@@ -180,9 +192,9 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite" hidden>
     <span id="toastText"></span>
-    <button type="button" id="toastAction" class="toast-action" hidden></button>
   </div>
 
+  <script src="./history.js"></script>
   <script src="./app.js"></script>
 </body>
 </html>

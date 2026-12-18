@@ -10,6 +10,7 @@
   --out: #c62828;
   --neg: #d32f2f;
   --badge-bg: #e3eae6;
+  --month-bg: #dcebe4;
   --backdrop: rgba(0, 0, 0, 0.45);
   --shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
   --safe-top: env(safe-area-inset-top, 0px);
@@ -33,6 +34,7 @@
     --out: #ff7070;
     --neg: #ff6b6b;
     --badge-bg: #2a3330;
+    --month-bg: #24392f;
     --backdrop: rgba(0, 0, 0, 0.65);
     --shadow: none;
   }
@@ -341,7 +343,6 @@ dialog.sheet::backdrop { background: var(--backdrop); }
 .settings-group .btn + .btn { margin-top: 8px; }
 .settings-head { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--sub); }
 .note { margin: 8px 0 0; font-size: 12px; color: var(--sub); }
-.version { text-align: center; }
 
 /* ===== トースト ===== */
 .toast {
@@ -362,16 +363,6 @@ dialog.sheet::backdrop { background: var(--backdrop); }
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
 }
 .toast[hidden] { display: none; }
-.toast-action {
-  min-height: 40px;
-  padding: 0 12px;
-  border: none;
-  border-radius: 8px;
-  background: #3fae84;
-  color: #04140d;
-  font-weight: 700;
-  cursor: pointer;
-}
 
 /* ===== 折りたたみ ===== */
 .fold-btn {
@@ -429,3 +420,29 @@ main > .card { padding: 12px 16px; margin-bottom: 12px; }
   color: var(--accent-text);
 }
 .preview { margin: -4px 0 12px; font-size: 13px; }
+
+/* ===== 月末残高の行 ===== */
+.month-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 44px;
+  padding: 8px 14px;
+  background: var(--month-bg);
+  font-size: 14px;
+  font-weight: 700;
+}
+.month-row .amount { font-size: 17px; }
+
+/* ===== 設定：更新と履歴 ===== */
+.version { margin: 0 0 8px; }
+.update-status { margin: 8px 0 0; font-size: 14px; font-weight: 600; }
+.history { margin-top: 8px; border-top: 1px solid var(--line); }
+.history summary { min-height: 48px; display: flex; align-items: center; justify-content: space-between; cursor: pointer; font-weight: 600; }
+.history summary::after { content: '＋'; color: var(--sub); }
+.history[open] summary::after { content: '−'; }
+.history ul { list-style: none; margin: 0; padding: 0; }
+.history li { padding: 8px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.history time { display: block; font-size: 12px; color: var(--sub); }
+.btn:disabled { opacity: 0.5; }

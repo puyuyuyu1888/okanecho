@@ -273,12 +273,35 @@ function makeBadge(text, cls = '') {
   return badge;
 }
 
-function renderTransactions(txs) {
+// 「◯年◯月末の残高」の行
+function makeMonthRow(month, balance) {
+  const li = document.createElement('li');
+  li.className = 'month-row';
+  const label = document.createElement('span');
+  label.textContent = `${monthText(dateInMonth(month, 1))}末の残高`;
+  const amt = document.createElement('span');
+  amt.className = 'amount';
+  setAmount(amt, balance);
+  li.append(label, amt);
+  return li;
+}
+
+function renderTransactions(txs, endMonth) {
   const list = $('#txList');
   list.replaceChildren();
   const today = todayStr();
 
+  // 月末の行は、今月から一覧の最後の月まで。残高は過去の分も含めて上から順に足し引きする
+  let balance = startTotal();
+  let month = monthIndex(today);
+  const closeMonthsBefore = (limit) => {
+    for (; month < limit; month++) list.append(makeMonthRow(month, balance));
+  };
+
   for (const t of txs) {
+    closeMonthsBefore(monthIndex(t.date));
+    balance += t.type === 'in' ? t.amount : -t.amount;
+
     const past = t.date < today;
     const li = document.createElement('li');
     const btn = document.createElement('button');
@@ -318,6 +341,8 @@ function renderTransactions(txs) {
     list.append(li);
   }
 
+  if (txs.length > 0) closeMonthsBefore(endMonth + 1);
+
   $('#txEmpty').hidden = txs.length > 0;
   $('#txCount').textContent = txs.length ? `（${txs.length}件）` : '';
 }
@@ -327,7 +352,7 @@ function render() {
   const rows = allRows(endMonth);
   renderAccounts();
   renderRecurring();
-  renderTransactions(rows);
+  renderTransactions(rows, endMonth);
   $('#finalLabel').textContent = `${monthText(dateInMonth(endMonth, 1))}末の残高`;
   setAmount($('#finalBalance'), balanceOf(rows));
 }
@@ -557,18 +582,77 @@ $('#addRecurBtn').addEventListener('click', () => openRecurDialog());
 
 const settingsDialog = $('#settingsDialog');
 
+const versionLabel = (v) => `バージョン ${v.replace('v', '')}`;
+
+// 今使っている版は、保存されているキャッシュの名前（okanecho-app-v3-時刻）から分かる
+async function currentVersion() {
+  if (!('caches' in window)) return null;
+  const found = (await caches.keys())
+    .map((name) => name.match(/^okanecho-app-(v\d+)-(\d+)$/))
+    .filter(Boolean)
+    .sort((a, b) => Number(b[2]) - Number(a[2]));
+  return found.length ? found[0][1] : null;
+}
+
+function setUpdateStatus(text) {
+  $('#updateStatus').textContent = text;
+  $('#updateStatus').hidden = !text;
+}
+
+for (const [date, text] of UPDATE_HISTORY) {
+  const li = document.createElement('li');
+  const time = document.createElement('time');
+  time.dateTime = date;
+  time.textContent = date.replaceAll('-', '/');
+  li.append(time, text);
+  $('#historyList').append(li);
+}
+
 $('#settingsBtn').addEventListener('click', async () => {
+  setUpdateStatus('');
   settingsDialog.showModal();
-  // バージョンは sw.js のキャッシュ名から表示する
-  let ver = '';
+  const v = await currentVersion().catch(() => null);
+  $('#versionText').textContent = v ? versionLabel(v) : 'バージョン —';
+});
+
+/* ---------- 最新版にする（押したときだけ通信する） ---------- */
+
+const UPDATED_KEY = 'okanecho-updated'; // 再読み込み後にメッセージを出すための一時的な印
+
+// Service Worker に更新を頼み、結果を待つ
+function requestUpdate(worker) {
+  return new Promise((resolve) => {
+    const channel = new MessageChannel();
+    channel.port1.onmessage = (e) => resolve(e.data);
+    setTimeout(() => resolve({ ok: false, offline: true }), 40000);
+    worker.postMessage({ type: 'UPDATE' }, [channel.port2]);
+  });
+}
+
+$('#updateBtn').addEventListener('click', async () => {
+  const btn = $('#updateBtn');
+  btn.disabled = true;
+  setUpdateStatus('最新版を取得しています…');
   try {
-    if ('caches' in window) {
-      const keys = await caches.keys();
-      const k = keys.find((x) => x.startsWith('okanecho-'));
-      if (k) ver = k.replace('okanecho-', '');
+    const reg = 'serviceWorker' in navigator && (await navigator.serviceWorker.getRegistration());
+    if (!reg || !reg.active) {
+      setUpdateStatus('更新の準備ができていません。アプリを開き直してからもう一度押してください。');
+      return;
     }
-  } catch (_) { /* 無視 */ }
-  $('#versionText').textContent = ver ? `おかね帳 ${ver}` : 'おかね帳';
+    const result = await requestUpdate(reg.active);
+    if (result.ok) {
+      sessionStorage.setItem(UPDATED_KEY, result.version);
+      location.reload();
+    } else {
+      setUpdateStatus(
+        result.offline
+          ? 'オフラインのため更新できませんでした'
+          : '更新できませんでした。しばらくしてからもう一度押してください。'
+      );
+    }
+  } finally {
+    btn.disabled = false;
+  }
 });
 
 $('#exportBtn').addEventListener('click', () => {
@@ -619,16 +703,12 @@ $('#clearBtn').addEventListener('click', () => {
 /* ---------- トースト ---------- */
 
 let toastTimer = null;
-function showToast(text, actionLabel = null, onAction = null) {
+function showToast(text, ms = 2500) {
   const toast = $('#toast');
-  const btn = $('#toastAction');
   $('#toastText').textContent = text;
-  btn.hidden = !actionLabel;
-  btn.textContent = actionLabel || '';
-  btn.onclick = onAction;
   toast.hidden = false;
   clearTimeout(toastTimer);
-  if (!actionLabel) toastTimer = setTimeout(() => (toast.hidden = true), 2500);
+  toastTimer = setTimeout(() => (toast.hidden = true), ms);
 }
 
 /* ---------- 日付が変わったら「済」表示を更新 ---------- */
@@ -652,21 +732,23 @@ window.addEventListener('storage', (e) => {
 
 /* ---------- Service Worker ---------- */
 
+// 登録は初回だけ。自動の更新チェックはしない（更新は「最新版にする」だけ）。
+// updateViaCache: 'all' は、Chrome 自体が行う sw.js の確認をできるだけ減らすための指定
+async function setupServiceWorker() {
+  const reg = await navigator.serviceWorker.getRegistration();
+  if (reg && reg.updateViaCache === 'all') return;
+  await navigator.serviceWorker.register('./sw.js', { updateViaCache: 'all' });
+}
 if ('serviceWorker' in navigator) {
-  const hadController = !!navigator.serviceWorker.controller;
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (!hadController) return; // 初回インストール時は何もしない
-    showToast('新しいバージョンがあります', '更新', () => location.reload());
-  });
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').catch((err) => console.warn('SW登録失敗', err));
-  });
-  // アプリを開き直した（前面に戻した）ときにも更新を確認する
-  document.addEventListener('visibilitychange', async () => {
-    if (document.visibilityState !== 'visible') return;
-    const reg = await navigator.serviceWorker.getRegistration();
-    if (reg) reg.update().catch(() => { /* オフライン時は無視 */ });
+    setupServiceWorker().catch((err) => console.warn('SW登録失敗', err));
   });
 }
 
 render();
+
+const updatedVersion = sessionStorage.getItem(UPDATED_KEY);
+if (updatedVersion) {
+  sessionStorage.removeItem(UPDATED_KEY);
+  showToast(`最新版になりました（${versionLabel(updatedVersion).replace(' ', '')}）`, 5000);
+}
