@@ -17,7 +17,7 @@
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
-  --footer-h: 76px;
+  --fab-area: 82px; /* 下の丸ボタンの分の余白 */
   color-scheme: light dark;
 }
 
@@ -59,47 +59,33 @@ body {
 
 button, input { font: inherit; color: inherit; }
 
-/* ===== ヘッダー ===== */
-.app-header {
-  position: sticky;
-  top: 0;
-  z-index: 10;
+/* ===== メイン（月ごとのカード） ===== */
+main {
+  padding: calc(var(--safe-top) + 12px) calc(var(--safe-right) + 12px) calc(var(--fab-area) + var(--safe-bottom)) calc(var(--safe-left) + 12px);
+}
+body:has(dialog[open]) { overflow: hidden; }
+
+.card.month-card { padding: 0; overflow: hidden; }
+.month-title { margin: 0; padding: 12px 14px 8px; font-size: 18px; font-weight: 700; }
+.month-empty { margin: 0; padding: 10px 14px 14px; font-size: 14px; color: var(--sub); }
+.month-foot {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: calc(var(--safe-top) + 6px) calc(var(--safe-right) + 8px) 6px calc(var(--safe-left) + 16px);
-  background: var(--bg);
-}
-.app-header h1 {
-  margin: 0;
-  font-size: 20px;
+  gap: 10px;
+  min-height: 54px;
+  padding: 8px 14px;
+  background: var(--month-bg);
   font-weight: 700;
-  color: var(--accent);
 }
-.icon-btn {
-  width: 48px;
-  height: 48px;
-  display: grid;
-  place-items: center;
-  border: none;
-  background: transparent;
-  color: var(--sub);
-  border-radius: 50%;
-  cursor: pointer;
-}
-.icon-btn:active { background: var(--badge-bg); }
-
-/* ===== メイン ===== */
-main {
-  padding: 4px calc(var(--safe-right) + 12px) calc(var(--footer-h) + var(--safe-bottom) + 24px) calc(var(--safe-left) + 12px);
-}
+.month-foot .amount { font-size: 22px; }
 
 .card {
   background: var(--card);
   border-radius: 16px;
   padding: 16px;
   box-shadow: var(--shadow);
-  margin-bottom: 20px;
+  margin: 0 0 14px;
 }
 
 .section-title {
@@ -109,7 +95,6 @@ main {
   color: var(--sub);
 }
 .list-title { margin: 0 4px 8px; }
-.count { font-weight: 400; }
 
 .big-amount {
   margin: 2px 0 12px;
@@ -155,18 +140,9 @@ main {
   font-size: 14px;
 }
 
-/* ===== 入出金一覧 ===== */
-.tx-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  background: var(--card);
-  border-radius: 16px;
-  box-shadow: var(--shadow);
-  overflow: hidden;
-}
-.tx-list:empty { display: none; }
-.tx-list li + li { border-top: 1px solid var(--line); }
+/* ===== カードの中の入出金 ===== */
+.tx-list { list-style: none; margin: 0; padding: 0; }
+.tx-list li { border-top: 1px solid var(--line); }
 .tx-row {
   width: 100%;
   min-height: 56px;
@@ -213,44 +189,35 @@ main {
 }
 .tx-row.past { opacity: 0.55; }
 
-.empty {
-  margin: 24px 8px;
-  text-align: center;
-  color: var(--sub);
-  font-size: 14px;
-}
-
-/* ===== フッター（最終残高） ===== */
-.app-footer {
+/* ===== 下の丸ボタン ===== */
+.fab {
   position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
+  bottom: calc(var(--safe-bottom) + 14px);
   z-index: 10;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: calc(var(--footer-h) + var(--safe-bottom));
-  padding: 10px calc(var(--safe-right) + 12px) calc(var(--safe-bottom) + 10px) calc(var(--safe-left) + 16px);
+  height: 54px;
+  display: grid;
+  place-items: center;
+  border: none;
+  border-radius: 27px;
+  font-size: 18px;
+  font-weight: 600;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+  cursor: pointer;
+}
+.fab:active { filter: brightness(0.92); }
+.fab-left {
+  left: calc(var(--safe-left) + 16px);
+  width: 54px;
+  padding: 0;
   background: var(--card);
-  border-top: 1px solid var(--line);
-  box-shadow: 0 -2px 8px rgba(0, 0, 0, 0.06);
+  color: var(--accent);
+  border: 1px solid var(--line);
 }
-.final {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  line-height: 1.2;
-}
-.final-label { font-size: 13px; color: var(--sub); }
-.final-amount {
-  font-size: 26px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.fab-right {
+  right: calc(var(--safe-right) + 16px);
+  padding: 0 22px;
+  background: var(--accent);
+  color: var(--accent-text);
 }
 
 /* ===== ボタン ===== */
@@ -270,7 +237,6 @@ main {
 .btn.ghost { background: transparent; border-color: var(--line); color: var(--accent); }
 .btn.danger { background: transparent; border-color: var(--out); color: var(--out); }
 .btn.full { width: 100%; }
-.add-btn { min-height: 54px; padding: 0 22px; font-size: 18px; border-radius: 27px; }
 
 /* ===== ダイアログ ===== */
 dialog.sheet {
@@ -339,16 +305,58 @@ dialog.sheet::backdrop { background: var(--backdrop); }
 .dialog-actions .spacer { flex: 1; }
 .dialog-actions .btn { padding: 0 14px; }
 
-.settings-group { margin-bottom: 18px; }
-.settings-group .btn + .btn { margin-top: 8px; }
-.settings-head { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--sub); }
 .note { margin: 8px 0 0; font-size: 12px; color: var(--sub); }
+
+/* ===== 設定画面（全画面） ===== */
+dialog.screen {
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: var(--bg);
+  color: var(--text);
+  overflow-y: auto;
+}
+.screen-header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  padding: calc(var(--safe-top) + 4px) 8px 4px;
+  background: var(--bg);
+}
+.screen-header h1 { margin: 0; font-size: 18px; }
+.back-btn {
+  justify-self: start;
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 12px;
+  background: none;
+  color: var(--accent);
+  font-weight: 600;
+  cursor: pointer;
+}
+.back-btn:active { background: var(--badge-bg); }
+.back-arrow { width: 10px; height: 10px; border: solid currentColor; border-width: 0 0 2px 2px; transform: rotate(45deg); }
+.screen-body { padding: 4px calc(var(--safe-right) + 12px) calc(var(--safe-bottom) + 24px) calc(var(--safe-left) + 12px); }
+.screen-body .btn + .btn { margin-top: 8px; }
+#recurSection { scroll-margin-top: calc(var(--safe-top) + 60px); }
 
 /* ===== トースト ===== */
 .toast {
   position: fixed;
   left: 50%;
-  bottom: calc(var(--footer-h) + var(--safe-bottom) + 12px);
+  bottom: calc(var(--fab-area) + var(--safe-bottom));
+  width: max-content;
   transform: translateX(-50%);
   z-index: 20;
   display: flex;
@@ -363,36 +371,6 @@ dialog.sheet::backdrop { background: var(--backdrop); }
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
 }
 .toast[hidden] { display: none; }
-
-/* ===== 折りたたみ ===== */
-.fold-btn {
-  width: 100%;
-  min-height: 48px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 0;
-  background: none;
-  border: none;
-  text-align: left;
-  cursor: pointer;
-}
-.fold-main { min-width: 0; }
-.fold-main .section-title { display: block; }
-.fold-main .big-amount { display: block; margin: 2px 0 0; font-size: clamp(22px, 8.2vw, 34px); overflow-wrap: anywhere; }
-.chevron {
-  flex: none;
-  width: 10px;
-  height: 10px;
-  margin: 0 8px 4px 0;
-  border: solid var(--sub);
-  border-width: 0 2px 2px 0;
-  transform: rotate(45deg);
-}
-.fold-btn[aria-expanded="true"] .chevron { transform: rotate(225deg); margin-bottom: -4px; }
-.fold-panel { margin-top: 12px; }
-main > .card { padding: 12px 16px; margin-bottom: 12px; }
 
 /* ===== 定期引き落とし ===== */
 .recur-info { min-width: 0; display: flex; flex-direction: column; line-height: 1.35; }
@@ -421,22 +399,8 @@ main > .card { padding: 12px 16px; margin-bottom: 12px; }
 }
 .preview { margin: -4px 0 12px; font-size: 13px; }
 
-/* ===== 月末残高の行 ===== */
-.month-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  min-height: 44px;
-  padding: 8px 14px;
-  background: var(--month-bg);
-  font-size: 14px;
-  font-weight: 700;
-}
-.month-row .amount { font-size: 17px; }
-
 /* ===== 設定：更新と履歴 ===== */
-.version { margin: 0 0 8px; }
+.version { margin: 0; padding-top: 10px; border-top: 1px solid var(--line); font-size: 14px; color: var(--sub); }
 .update-status { margin: 8px 0 0; font-size: 14px; font-weight: 600; }
 .history { margin-top: 8px; border-top: 1px solid var(--line); }
 .history summary { min-height: 48px; display: flex; align-items: center; justify-content: space-between; cursor: pointer; font-weight: 600; }

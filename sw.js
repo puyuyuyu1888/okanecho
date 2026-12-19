@@ -1,7 +1,7 @@
-/* おかね帳 Service Worker（キャッシュ専用・更新は手動だけ）
+/* 残高確認 Service Worker（キャッシュ専用・更新は手動だけ）
  *
  * ★ アプリのファイルを変更したら、次の2つを必ず行ってください。
- *   1. 下の CACHE_VERSION の数字を1つ上げる（例：'v3' → 'v4'）
+ *   1. 下の CACHE_VERSION の数字を1つ上げる（例：'v4' → 'v5'）
  *   2. history.js の一番上に、更新履歴を1行追加する
  *
  * 通信するのは次の2つの場面だけです。
@@ -12,7 +12,7 @@
  * 「最新版にする」は、公開中の sw.js から下の CACHE_VERSION と ASSETS を
  * 文字として読み取ります。この2つの書き方（形）は変えないでください。
  */
-const CACHE_VERSION = 'v3';
+const CACHE_VERSION = 'v4';
 
 const ASSETS = [
   './',
@@ -142,7 +142,7 @@ async function respond(req) {
 function recoveryPage() {
   return new Response(
     `<!DOCTYPE html><html lang="ja"><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1"><title>おかね帳</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>残高確認</title>
 <body style="font-family:system-ui;padding:24px;line-height:1.7">
 <p>アプリのファイルが端末から消えています。<br>ネットにつないで、下のボタンを押してください。</p>
 <button style="font-size:18px;padding:14px 22px">最新版にする</button><p id="msg"></p>

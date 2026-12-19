@@ -1,7 +1,7 @@
 'use strict';
 
 /* ============================================================
- * おかね帳 - データはすべて localStorage に保存（外部送信なし）
+ * 残高確認 - データはすべて localStorage に保存（外部送信なし）
  * ============================================================ */
 
 const STORAGE_KEY = 'okanecho-data';
@@ -56,8 +56,7 @@ function yen(n) {
 const WEEKDAYS = '日月火水木金土';
 function formatDate(s) {
   const [y, m, d] = s.split('-').map(Number);
-  const wd = WEEKDAYS[new Date(y, m - 1, d).getDay()];
-  return { year: y !== new Date().getFullYear() ? `${y}年` : '', md: `${m}/${d}(${wd})` };
+  return `${m}/${d}(${WEEKDAYS[new Date(y, m - 1, d).getDay()]})`;
 }
 
 // 入力文字列 → 整数（全角数字・カンマ・¥ 対応）。不正なら NaN
@@ -90,7 +89,7 @@ function emptyData() {
 // 読み込んだデータを検証・整形する（不正なら例外）
 function normalize(d) {
   if (!d || typeof d !== 'object' || !Array.isArray(d.accounts) || !Array.isArray(d.transactions)) {
-    throw new Error('おかね帳のデータ形式ではありません。');
+    throw new Error('残高確認のデータ形式ではありません。');
   }
   const accounts = d.accounts
     .filter((a) => a && typeof a === 'object')
@@ -155,10 +154,10 @@ function startTotal() {
   return data.accounts.reduce((s, a) => s + a.balance, 0);
 }
 
-// 計算の対象とする最後の月：手動入力の一番最後の日付の月（1件もなければ今月）
+// 最後のカードの月：手動入力の一番最後の日付の月。今月より前なら今月
 function lastMonth() {
-  const last = data.transactions.reduce((m, t) => (t.date > m ? t.date : m), '');
-  return monthIndex(last || todayStr());
+  const last = data.transactions.reduce((m, t) => (t.date > m ? t.date : m), todayStr());
+  return monthIndex(last);
 }
 
 // 定期引き落としを、指定した月の月末まで1回ずつの出金に展開する
@@ -172,7 +171,7 @@ function expandRecurring(endMonth) {
   return rows;
 }
 
-// 一覧に出す全行（手動入力＋定期）。日付の古い順、同じ日は手動入力が先
+// 計算に使う全行（手動入力＋定期）。日付の古い順、同じ日は手動入力が先
 function allRows(endMonth) {
   const manual = [...data.transactions].sort((a, b) => a.seq - b.seq);
   return [...manual, ...expandRecurring(endMonth)].sort((a, b) =>
@@ -180,8 +179,8 @@ function allRows(endMonth) {
   );
 }
 
-function balanceOf(rows) {
-  return rows.reduce((s, t) => s + (t.type === 'in' ? t.amount : -t.amount), startTotal());
+function signedAmount(t) {
+  return t.type === 'in' ? t.amount : -t.amount;
 }
 
 /* ---------- 描画 ---------- */
@@ -263,7 +262,6 @@ function renderRecurring() {
     li.append(btn);
     list.append(li);
   }
-  $('#recurCount').textContent = `（${data.recurring.length}件）`;
 }
 
 function makeBadge(text, cls = '') {
@@ -273,109 +271,125 @@ function makeBadge(text, cls = '') {
   return badge;
 }
 
-// 「◯年◯月末の残高」の行
-function makeMonthRow(month, balance) {
+// 入出金1件の行
+function makeTxRow(t, today) {
+  const past = t.date < today;
   const li = document.createElement('li');
-  li.className = 'month-row';
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = `tx-row ${t.type}${past ? ' past' : ''}`;
+  btn.addEventListener('click', () => {
+    if (t.recurId) {
+      openSettings('#recurSection');
+      openRecurDialog(t.recurId);
+    } else {
+      openTxDialog(t.id);
+    }
+  });
+
+  const date = document.createElement('span');
+  date.className = 'tx-date';
+  date.append(formatDate(t.date));
+  if (past || t.recurId) {
+    const badges = document.createElement('span');
+    badges.className = 'badges';
+    if (past) badges.append(makeBadge('済'));
+    if (t.recurId) badges.append(makeBadge('定期', 'recur'));
+    date.append(badges);
+  }
+
   const label = document.createElement('span');
-  label.textContent = `${monthText(dateInMonth(month, 1))}末の残高`;
+  label.className = 'tx-label' + (t.label ? '' : ' no-label');
+  label.textContent = t.label || '（項目なし）';
+
   const amt = document.createElement('span');
-  amt.className = 'amount';
-  setAmount(amt, balance);
-  li.append(label, amt);
+  amt.className = 'tx-amount amount';
+  amt.textContent = (t.type === 'in' ? '+' : '−') + yen(t.amount);
+
+  btn.append(date, label, amt);
+  li.append(btn);
   return li;
 }
 
-function renderTransactions(txs, endMonth) {
-  const list = $('#txList');
-  list.replaceChildren();
-  const today = todayStr();
+// 1ヶ月分のカード：◯年◯月 → 入出金 → ◯月末の残高
+function makeMonthCard(month, txs, balance, today) {
+  const card = document.createElement('section');
+  card.className = 'card month-card';
 
-  // 月末の行は、今月から一覧の最後の月まで。残高は過去の分も含めて上から順に足し引きする
-  let balance = startTotal();
-  let month = monthIndex(today);
-  const closeMonthsBefore = (limit) => {
-    for (; month < limit; month++) list.append(makeMonthRow(month, balance));
-  };
+  const title = document.createElement('h2');
+  title.className = 'month-title';
+  title.textContent = monthText(dateInMonth(month, 1));
+  card.append(title);
 
-  for (const t of txs) {
-    closeMonthsBefore(monthIndex(t.date));
-    balance += t.type === 'in' ? t.amount : -t.amount;
-
-    const past = t.date < today;
-    const li = document.createElement('li');
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = `tx-row ${t.type}${past ? ' past' : ''}`;
-    btn.addEventListener('click', () => (t.recurId ? openRecurDialog(t.recurId) : openTxDialog(t.id)));
-
-    const f = formatDate(t.date);
-    const date = document.createElement('span');
-    date.className = 'tx-date';
-    if (f.year) {
-      const y = document.createElement('span');
-      y.textContent = f.year;
-      date.append(y);
-    }
-    const md = document.createElement('span');
-    md.textContent = f.md;
-    date.append(md);
-    if (past || t.recurId) {
-      const badges = document.createElement('span');
-      badges.className = 'badges';
-      if (past) badges.append(makeBadge('済'));
-      if (t.recurId) badges.append(makeBadge('定期', 'recur'));
-      date.append(badges);
-    }
-
-    const label = document.createElement('span');
-    label.className = 'tx-label' + (t.label ? '' : ' no-label');
-    label.textContent = t.label || '（項目なし）';
-
-    const amt = document.createElement('span');
-    amt.className = 'tx-amount amount';
-    amt.textContent = (t.type === 'in' ? '+' : '−') + yen(t.amount);
-
-    btn.append(date, label, amt);
-    li.append(btn);
-    list.append(li);
+  if (txs.length > 0) {
+    const list = document.createElement('ul');
+    list.className = 'tx-list';
+    list.append(...txs.map((t) => makeTxRow(t, today)));
+    card.append(list);
+  } else {
+    const empty = document.createElement('p');
+    empty.className = 'month-empty';
+    empty.textContent = '入出金はありません';
+    card.append(empty);
   }
 
-  if (txs.length > 0) closeMonthsBefore(endMonth + 1);
+  const foot = document.createElement('div');
+  foot.className = 'month-foot';
+  const label = document.createElement('span');
+  label.textContent = `${(month % 12) + 1}月末の残高`;
+  const amt = document.createElement('span');
+  amt.className = 'amount';
+  setAmount(amt, balance);
+  foot.append(label, amt);
+  card.append(foot);
+  return card;
+}
 
-  $('#txEmpty').hidden = txs.length > 0;
-  $('#txCount').textContent = txs.length ? `（${txs.length}件）` : '';
+// 今月から最後の月まで、1ヶ月に1枚ずつ。今月より前の分は残高にだけ含める
+function renderMonths() {
+  const today = todayStr();
+  const firstMonth = monthIndex(today);
+  const endMonth = lastMonth();
+  const byMonth = new Map();
+  let balance = startTotal();
+
+  for (const t of allRows(endMonth)) {
+    const m = monthIndex(t.date);
+    if (m < firstMonth) {
+      balance += signedAmount(t);
+    } else {
+      if (!byMonth.has(m)) byMonth.set(m, []);
+      byMonth.get(m).push(t);
+    }
+  }
+
+  const cards = [];
+  for (let m = firstMonth; m <= endMonth; m++) {
+    const txs = byMonth.get(m) || [];
+    balance = txs.reduce((s, t) => s + signedAmount(t), balance);
+    cards.push(makeMonthCard(m, txs, balance, today));
+  }
+  $('#months').replaceChildren(...cards);
 }
 
 function render() {
-  const endMonth = lastMonth();
-  const rows = allRows(endMonth);
   renderAccounts();
   renderRecurring();
-  renderTransactions(rows, endMonth);
-  $('#finalLabel').textContent = `${monthText(dateInMonth(endMonth, 1))}末の残高`;
-  setAmount($('#finalBalance'), balanceOf(rows));
+  renderMonths();
 }
-
-/* ---------- 折りたたみ（最初の合計額・定期引き落とし） ---------- */
-
-document.querySelectorAll('[data-fold]').forEach((btn) =>
-  btn.addEventListener('click', () => {
-    const open = btn.getAttribute('aria-expanded') !== 'true';
-    btn.setAttribute('aria-expanded', String(open));
-    document.getElementById(btn.dataset.fold).hidden = !open;
-  })
-);
 
 /* ---------- ダイアログ共通 ---------- */
 
 document.querySelectorAll('dialog [data-close]').forEach((b) =>
   b.addEventListener('click', () => b.closest('dialog').close())
 );
-// 背景タップで閉じる
-document.querySelectorAll('dialog').forEach((dlg) =>
+// 入力画面は、外側の暗い部分をタップしても閉じる
+document.querySelectorAll('dialog.sheet').forEach((dlg) =>
   dlg.addEventListener('click', (e) => {
-    if (e.target === dlg) dlg.close();
+    if (e.target !== dlg) return;
+    const r = dlg.getBoundingClientRect();
+    const inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+    if (!inside) dlg.close();
   })
 );
 document.querySelectorAll('.amount-input').forEach((inp) =>
@@ -431,6 +445,9 @@ txForm.addEventListener('submit', (e) => {
   save();
   render();
   txDialog.close();
+  if (date.slice(0, 7) < todayStr().slice(0, 7)) {
+    showToast('今月より前の日付のため、カードには出ず残高の計算にだけ入ります', 5000);
+  }
 });
 
 $('#txDeleteBtn').addEventListener('click', () => {
@@ -569,7 +586,7 @@ recurForm.addEventListener('submit', (e) => {
 $('#recurDeleteBtn').addEventListener('click', () => {
   const r = data.recurring.find((x) => x.id === editingRecurId);
   if (!r) return;
-  if (!confirm(`定期引き落とし「${r.label || '（項目なし）'}」を削除しますか？\n「済」の分も含めて、一覧と計算からすべて消えます。`)) return;
+  if (!confirm(`定期引き落とし「${r.label || '（項目なし）'}」を削除しますか？\n「済」の分も含めて、カードと計算からすべて消えます。`)) return;
   data.recurring = data.recurring.filter((x) => x.id !== editingRecurId);
   save();
   render();
@@ -608,12 +625,17 @@ for (const [date, text] of UPDATE_HISTORY) {
   $('#historyList').append(li);
 }
 
-$('#settingsBtn').addEventListener('click', async () => {
+// 設定画面を開く。section を渡すと、その項目が見える位置で開く
+async function openSettings(section = null) {
   setUpdateStatus('');
   settingsDialog.showModal();
+  if (section) $(section).scrollIntoView();
+  else settingsDialog.scrollTop = 0;
   const v = await currentVersion().catch(() => null);
   $('#versionText').textContent = v ? versionLabel(v) : 'バージョン —';
-});
+}
+
+$('#settingsBtn').addEventListener('click', () => openSettings());
 
 /* ---------- 最新版にする（押したときだけ通信する） ---------- */
 
@@ -706,6 +728,8 @@ let toastTimer = null;
 function showToast(text, ms = 2500) {
   const toast = $('#toast');
   $('#toastText').textContent = text;
+  // 設定画面は最前面に出るので、開いている間はその中に表示する
+  (settingsDialog.open ? settingsDialog : document.body).append(toast);
   toast.hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => (toast.hidden = true), ms);

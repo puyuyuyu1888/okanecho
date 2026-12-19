@@ -1,7 +1,7 @@
 {
-  "name": "おかね帳",
-  "short_name": "おかね帳",
-  "description": "オフラインで使えるシンプルなお金の管理アプリ",
+  "name": "残高確認",
+  "short_name": "残高確認",
+  "description": "口座の残高が、今後の引き落とし予定に足りているかを確認するアプリ",
   "lang": "ja",
   "start_url": "./",
   "scope": "./",
